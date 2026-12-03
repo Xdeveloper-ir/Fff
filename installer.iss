@@ -30,15 +30,10 @@ Name: "listen"; Description: "Persian speech recognition (listens to you) - Vosk
 Name: "ocr"; Description: "Screen reading (OCR) - for custom-drawn installers/games"; Types: full
 
 [Files]
-Source: "dist\Jarvis\*"; DestDir: "{app}"; Components: core; Flags: recursesubdirs createallsubdirs ignoreversion; Excludes: "models\piper\*,models\vosk*\*,_internal\cv2\*,_internal\onnxruntime\*,_internal\rapidocr_onnxruntime\*,_internal\shapely\*,_internal\shapely.libs\*,_internal\pyclipper*"
-Source: "dist\Jarvis\models\piper\*"; DestDir: "{app}\models\piper"; Components: voice; Flags: recursesubdirs createallsubdirs ignoreversion
-Source: "dist\Jarvis\models\vosk*\*"; DestDir: "{app}\models"; Components: listen; Flags: recursesubdirs createallsubdirs ignoreversion
-Source: "dist\Jarvis\_internal\cv2\*"; DestDir: "{app}\_internal\cv2"; Components: ocr; Flags: recursesubdirs createallsubdirs ignoreversion
-Source: "dist\Jarvis\_internal\onnxruntime\*"; DestDir: "{app}\_internal\onnxruntime"; Components: ocr; Flags: recursesubdirs createallsubdirs ignoreversion
-Source: "dist\Jarvis\_internal\rapidocr_onnxruntime\*"; DestDir: "{app}\_internal\rapidocr_onnxruntime"; Components: ocr; Flags: recursesubdirs createallsubdirs ignoreversion
-Source: "dist\Jarvis\_internal\shapely\*"; DestDir: "{app}\_internal\shapely"; Components: ocr; Flags: recursesubdirs createallsubdirs ignoreversion skipifsourcedoesntexist
-Source: "dist\Jarvis\_internal\shapely.libs\*"; DestDir: "{app}\_internal\shapely.libs"; Components: ocr; Flags: recursesubdirs createallsubdirs ignoreversion skipifsourcedoesntexist
-Source: "dist\Jarvis\_internal\pyclipper*"; DestDir: "{app}\_internal"; Components: ocr; Flags: recursesubdirs createallsubdirs ignoreversion skipifsourcedoesntexist
+Source: "stage\core\*"; DestDir: "{app}"; Components: core; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "stage\voice\*"; DestDir: "{app}\models"; Components: voice; Flags: recursesubdirs createallsubdirs ignoreversion skipifsourcedoesntexist
+Source: "stage\listen\*"; DestDir: "{app}\models"; Components: listen; Flags: recursesubdirs createallsubdirs ignoreversion skipifsourcedoesntexist
+Source: "stage\ocr\*"; DestDir: "{app}"; Components: ocr; Flags: recursesubdirs createallsubdirs ignoreversion skipifsourcedoesntexist
 
 [Icons]
 Name: "{group}\Jarvis"; Filename: "{app}\Jarvis.exe"

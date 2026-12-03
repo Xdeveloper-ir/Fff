@@ -85,14 +85,28 @@ jobs:
       - name: Repack installer (Inno Setup, LZMA2 ultra, solid) + portable 7z
         shell: bash
         run: |
-          ISCC=$(ls "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" 2>/dev/null || true)
-          if [ -z "$ISCC" ]; then choco install innosetup -y --no-progress; ISCC=$(ls "/c/Program Files (x86)/Inno Setup 6/ISCC.exe"); fi
-          "$ISCC" installer.iss > iscc.log 2>&1 || { tail -n 25 iscc.log; exit 1; }
-          tail -n 6 iscc.log
-          ls -la Output
-          cp Output/Jarvis-Setup.exe .
-          7z a -t7z -mx=9 -m0=lzma2 -md=64m -ms=on Jarvis-Windows-Portable.7z ./dist/Jarvis > /dev/null
-          ls -la *.7z *.exe
+          set +e
+          {
+            # split the build into optional components
+            rm -rf stage; mkdir -p stage/core stage/voice stage/listen stage/ocr/_internal
+            cp -r dist/Jarvis/. stage/core/
+            mv stage/core/models/piper stage/voice/piper
+            mv stage/core/models/vosk* stage/listen/
+            for d in cv2 onnxruntime rapidocr_onnxruntime shapely shapely.libs; do [ -d stage/core/_internal/$d ] && mv stage/core/_internal/$d stage/ocr/_internal/; done
+            mv stage/core/_internal/pyclipper* stage/ocr/_internal/ 2>/dev/null
+            du -sm stage/*
+            ISCC=$(ls "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" 2>/dev/null)
+            if [ -z "$ISCC" ]; then choco install innosetup -y --no-progress; ISCC=$(ls "/c/Program Files (x86)/Inno Setup 6/ISCC.exe"); fi
+            echo "ISCC=$ISCC"
+            "$ISCC" installer.iss
+            echo "iscc exit=$?"
+            ls -la Output
+            cp Output/Jarvis-Setup.exe .
+            7z a -t7z -mx=9 -m0=lzma2 -md=64m -ms=on Jarvis-Windows-Portable.7z ./dist/Jarvis > /dev/null
+            ls -la *.7z *.exe
+          } > win_build.log 2>&1
+          { echo "--- windows build log (tail) ---"; cat size_before.txt size_after.txt; tail -n 25 win_build.log | cut -c1-240; } > win_report.txt
+          test -f Jarvis-Setup.exe || { echo "installer missing"; exit 1; }
 
       - name: Brain packs (llama.cpp + small models)
         shell: bash
@@ -133,11 +147,13 @@ jobs:
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: windows-files
           path: |
             Jarvis-Setup.exe
             Jarvis-Windows-Portable.7z
+            win_report.txt
             Jarvis-Brain-Light.zip
             Jarvis-Brain-Smart.zip
           compression-level: 0
@@ -269,6 +285,6 @@ jobs:
         run: |
           ls -laR art | head -40
           FILES=$(find art -type f \( -name "*.zip" -o -name "*.tar.xz" -o -name "*.7z" -o -name "*.exe" \) | tr '\n' ' ')
-          { echo "نسخه جدید جارویس (ویندوز + لینوکس)."; echo; echo "گزارش تست خودکار روی لینوکس:"; echo '```'; cat art/linux-files/report.txt 2>/dev/null | cut -c1-400 | head -40; echo '--- installer log (tail) ---'; tail -n 25 art/windows-log/iscc.log 2>/dev/null | cut -c1-300; echo '```'; } > notes.md
+          { echo "نسخه جدید جارویس (ویندوز + لینوکس)."; echo; echo "گزارش تست خودکار روی لینوکس:"; echo '```'; cat art/linux-files/report.txt art/windows-files/win_report.txt 2>/dev/null | cut -c1-300 | head -70; echo '--- installer log (tail) ---'; tail -n 25 art/windows-log/iscc.log 2>/dev/null | cut -c1-300; echo '```'; } > notes.md
           gh release delete latest -y --cleanup-tag --repo "$GITHUB_REPOSITORY" || true
           gh release create latest $FILES -t "Jarvis latest" -F notes.md --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA"
