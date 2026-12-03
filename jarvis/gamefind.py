@@ -144,8 +144,8 @@ def parse_install(text):
         d = m.group(1) or m.group(2)
         drive = _DR.get(d, d.upper()) + ":\\"
     dest = None
-    for m in re.finditer(r"(?:داخل|توی|تو|در|into|in)\s+(?:پوشه|فولدر|folder)\s+(.+?)\s*(?:نصب|install|$)", t):
-        dest = m.group(1).strip()
+    _end = r"(?=\s+و\s|\s+اسم|\s+نام|\s+هست|\s+نصب|\s+install|\s+(?:داخل|توی|تو|در)\s|$)"
+    dests = [m.group(1).strip() for m in re.finditer(r"(?:داخل|توی|تو|در|into|in)\s+(?:پوشه|فولدر|folder)\s+(.+?)" + _end, t)]
     src = None
     m = re.search(r"(?:پوشه|فولدر|folder)\s+(.+?)\s+(?:و\s+)?(?:اسم|نام|name)\b", t)
     if m:
@@ -153,6 +153,8 @@ def parse_install(text):
     if src is None:
         m = re.search(r"(?:پوشه|فولدر|folder)\s+(.+?)\s+(?:هست|است|هستش)\b", t)
         src = m.group(1).strip() if m else None
+    others = [d for d in dests if d != src]
+    dest = others[-1] if others else (dests[-1] if dests and src is None and len(dests) > 1 else None)
     name = None
     m = re.search(r"(?:اسم|نام|name(?: is)?)\s*(?:بازی|برنامه|game)?\s+(.+?)(?:\s+(?:هست|است|هستش|برام|برای|for)\b|\s+و\s+|$)", t)
     if m:

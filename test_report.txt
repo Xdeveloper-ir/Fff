@@ -1,0 +1,14 @@
+PASS  routing: 14 Persian/English commands  (14/14)  [0.0s]
+PASS  multi-clause: Firefox + download + good site  (فایرفکس رو باز کن | دانلود جی تی ای ۳ رو باز کن | یک سایت به ظاهر خوب رو باز کن)  [0.0s]
+PASS  windows knowledge: start menu / desktop / recycle bin  [0.0s]
+PASS  open app + verify + close (xcalc)  («ماشین حساب» بسته شد (1 پردازش).)  [2.0s]
+PASS  context: 'همونو ببند' closes the last opened app  [2.5s]
+PASS  organize folder + undo  (5 folders)  [0.0s]
+PASS  learn folder + game search + setup detection  [0.0s]
+PASS  silent-install detection (Inno/NSIS/MSI)  [0.0s]
+PASS  OCR sees a custom window and clicks 'Install' by voice-like command  (روی «Install» کلیک کردم.)  [6.6s]
+PASS  OCR installer bot path (finds forward button on screen)  [4.3s]
+FAIL  web search (bing/ddg/google) + ranking + browser choice: AssertionError: no results from any engine
+FAIL  TTS (Piper, Persian) -> STT (Vosk, Persian) round trip: AssertionError: (None, None, None)
+PASS  UI renders (offscreen screenshot)  [0.2s]
+PASS  LLM planner (local model) on 6 requests  (skipped (no model))  [0.0s]

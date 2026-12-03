@@ -1,85 +1,152 @@
-"""Searches the web, picks the best site, opens it in the browser and clicks download-like links."""
-import re, shutil, subprocess, time, urllib.parse, urllib.request, html
+"""Searches the web (several engines, so a blocked one does not matter), picks the best site, opens it in the
+browser the user asked for, and can click download-like buttons (UIA first, OCR second)."""
+import base64, html, os, re, shutil, subprocess, urllib.parse, urllib.request
+from . import gamefind, winutil
+from .textfa import norm
 from .winutil import IS_WIN, CREATE_NO_WINDOW
 
-GOOD = ["softonic", "filehippo", "github.com", "gog.com", "store.steampowered", "ocean-of-games", "fitgirl", "igg-games",
+GOOD = ["softonic", "filehippo", "github.com", "gog.com", "store.steampowered", "ocean-of-games", "fitgirl", "dodi", "igg-games",
         "uptodown", "majorgeeks", "ninite", "cnet", "sourceforge", "microsoft.com", "chocolatey", "gamedownloadsite", "digiato",
-        "p30download", "downloadha", "soft98", "bazisoft", "gamefa", "asangame", "parsgamer"]
-BAD = ["youtube.com", "facebook.com", "pinterest", "quora", "reddit.com", "wikipedia", "instagram", "twitter.com", "x.com"]
+        "p30download", "downloadha", "soft98", "bazisoft", "gamefa", "asangame", "parsgamer", "pcgamestorrents", "repack", "mediafire"]
+BAD = ["youtube.com", "facebook.com", "pinterest", "quora", "reddit.com", "wikipedia", "instagram", "twitter.com", "x.com",
+       "bing.com", "google.com", "duckduckgo", "aparat.com", "amazon.", "ebay.", "tiktok"]
+BROWSERS = {"فایرفاکس": "firefox", "فایرفکس": "firefox", "firefox": "firefox", "کروم": "chrome", "chrome": "chrome",
+            "اج": "msedge", "edge": "msedge", "مایکروسافت اج": "msedge", "اپرا": "opera", "opera": "opera", "بریو": "brave", "brave": "brave"}
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/115.0", "Accept-Language": "en-US,en;q=0.8"}
+NOISE = ["از سایت به ظاهر خوب", "یک سایت به ظاهر خوب", "یه سایت به ظاهر خوب", "سایت به ظاهر خوب", "به ظاهر خوب", "یه سایت خوب", "یک سایت خوب",
+         "سایت خوب", "بهترین سایت", "یه سایت", "یک سایت", "از سایت", "توی گوگل", "تو گوگل", "در گوگل", "داخل مرورگر", "توی مرورگر",
+         "باز کن", "بازکن", "وا کن", "برام", "برای من", "بیار", "پیدا کن", "سرچ کن", "جستجو کن", "جستجو", "سرچ", "رو", "را", "لطفا"]
 
 
-def search(query, n=8):
-    url = "https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(query)
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    page = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", "replace")
+def detect_browser(text):
+    t = norm(text)
+    for fa, name in sorted(BROWSERS.items(), key=lambda x: -len(x[0])):
+        if re.search(r"(?<![\w])" + re.escape(norm(fa)) + r"(?![\w])", t):
+            return name
+    return None
+
+
+def clean_query(text):
+    t = " " + norm(text) + " "
+    for fa in BROWSERS:
+        t = re.sub(r"(?<![\w])" + re.escape(norm(fa)) + r"(?![\w])", " ", t)
+    for n in sorted(NOISE, key=len, reverse=True):
+        t = t.replace(" " + norm(n) + " ", " ")
+    t = re.sub(r"\s+", " ", t).strip()
+    t = gamefind.expand_game(t)
+    return t.replace("دانلود", "download").strip()
+
+
+def _get(url, timeout=12):
+    return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout).read().decode("utf-8", "replace")
+
+
+def _unwrap(link):
+    link = html.unescape(link)
+    m = re.search(r"[?&]u=a1([A-Za-z0-9_\-]+)", link)       # bing redirect
+    if m:
+        b = m.group(1); b += "=" * (-len(b) % 4)
+        try:
+            return base64.urlsafe_b64decode(b).decode()
+        except Exception:
+            pass
+    m = re.search(r"uddg=([^&]+)", link) or re.search(r"[?&]q=(https?[^&]+)", link)  # ddg / google redirect
+    return urllib.parse.unquote(m.group(1)) if m else link
+
+
+def _parse(page, pattern):
     out = []
-    for m in re.finditer(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', page, re.S):
-        link, title = html.unescape(m.group(1)), re.sub("<.*?>", "", html.unescape(m.group(2)))
-        mm = re.search(r"uddg=([^&]+)", link)
-        if mm:
-            link = urllib.parse.unquote(mm.group(1))
-        if link.startswith("http"):
-            out.append((title.strip(), link))
-        if len(out) >= n:
-            break
+    for m in re.finditer(pattern, page, re.S):
+        link, title = _unwrap(m.group(1)), re.sub(r"<.*?>", "", html.unescape(m.group(2))).strip()
+        if link.startswith("http") and title and not any(l == link for _, l in out):
+            out.append((title, link))
     return out
 
 
-def rank(results, query):
-    q = set(re.findall(r"\w+", query.lower()))
-    best, score = None, -1
+ENGINES = [
+    ("bing", "https://www.bing.com/search?setlang=en&mkt=en-US&q={q}", r'<li class="b_algo".*?<h2><a[^>]*href="([^"]+)"[^>]*>(.*?)</a>'),
+    ("ddg", "https://html.duckduckgo.com/html/?q={q}", r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>'),
+    ("google", "https://www.google.com/search?hl=en&gbv=1&q={q}", r'<a href="(/url\?q=https?[^"]+)"[^>]*>(.*?)</a>'),
+]
+
+
+def search(query, n=8):
+    """Try each engine until one returns results. Returns [(title, url)]; engine name in search.last_engine."""
+    for name, tpl, pat in ENGINES:
+        try:
+            res = _parse(_get(tpl.format(q=urllib.parse.quote(query))), pat)
+            res = [(t, ("https://www.google.com" + l) if l.startswith("/") else l) for t, l in res]
+            if res:
+                search.last_engine = name
+                return res[:n]
+        except Exception:
+            continue
+    search.last_engine = None
+    return []
+
+
+search.last_engine = None
+
+
+def rank(results, query, skip=()):
+    q = set(re.findall(r"\w+", query.lower())) - {"download", "pc", "free", "for"}
+    best, score = None, -99
     for title, link in results:
-        s = 0
+        if link in skip:
+            continue
         low = (title + " " + link).lower()
-        s += sum(2 for w in q if w in low)
-        s += 4 if any(g in low for g in GOOD) else 0
-        s -= 8 if any(b in low for b in BAD) else 0
+        s = sum(2 for w in q if w in low) + (4 if any(g in low for g in GOOD) else 0) - (8 if any(b in low for b in BAD) else 0)
         s += 1 if link.startswith("https") else -2
+        s += 2 if "download" in low else 0
         if s > score:
             best, score = (title, link), s
     return best
 
 
-def browser_exe():
-    for n in ("chrome", "msedge", "firefox", "brave", "opera"):
-        w = shutil.which(n)
-        if w:
+def browser_exe(name=None):
+    names = [name] if name else ["chrome", "msedge", "firefox", "brave", "opera", "chromium", "google-chrome"]
+    for n in names:
+        w = shutil.which(n) or (winutil.find_app(n) if n else None)
+        if w and os.path.exists(str(w).split(" --")[0]):
             return w
-    for p in (r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-              r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-              r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-              r"C:\Program Files\Mozilla Firefox\firefox.exe"):
-        import os
-        if os.path.exists(p):
-            return p
+    if IS_WIN:
+        pf = [os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+              os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs")]
+        rel = {"firefox": r"Mozilla Firefox\firefox.exe", "chrome": r"Google\Chrome\Application\chrome.exe",
+               "msedge": r"Microsoft\Edge\Application\msedge.exe", "opera": r"Opera\launcher.exe", "brave": r"BraveSoftware\Brave-Browser\Application\brave.exe"}
+        for n in names:
+            for base in pf:
+                p = os.path.join(base, rel.get(n, ""))
+                if rel.get(n) and os.path.exists(p):
+                    return p
     return None
 
 
-def open_url(url):
-    exe = browser_exe()
-    if exe and IS_WIN:
-        extra = ["--force-renderer-accessibility"] if "firefox" not in exe.lower() else []
-        subprocess.Popen([exe, *extra, url], creationflags=CREATE_NO_WINDOW)
-    else:
-        import webbrowser
-        webbrowser.open(url)
+def open_url(url, browser=None):
+    """Open url in the requested browser (falls back to the default one). Returns the browser name used."""
+    exe = browser_exe(browser) if browser else None
+    if exe:
+        extra = ["--force-renderer-accessibility"] if "firefox" not in str(exe).lower() else []
+        subprocess.Popen([exe, *extra, url], creationflags=CREATE_NO_WINDOW,
+                         **({} if IS_WIN else dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)))
+        return browser
+    winutil.launch(url)
+    return None
 
 
 def click_text(words, timeout=25):
-    """Find a link/button in the foreground browser whose text contains any of `words` and click it."""
-    if not IS_WIN:
+    """Click a link/button saying `words`: UI Automation first, then OCR of the screen."""
+    from .uia_tools import Hands
+    h = Hands()
+    hit = h.click_name(words[0], timeout=timeout // 2)
+    for w in words[1:]:
+        if hit:
+            break
+        hit = h.click_name(w, timeout=3)
+    if hit:
+        return hit
+    try:
+        from . import ocr
+        return ocr.click_text(words)
+    except Exception:
         return None
-    from pywinauto import Desktop
-    t0 = time.time()
-    while time.time() - t0 < timeout:
-        try:
-            win = Desktop(backend="uia").window(active_only=True)
-            for ct in ("Hyperlink", "Button"):
-                for c in win.descendants(control_type=ct):
-                    n = (c.window_text() or "").lower()
-                    if n and any(w in n for w in words) and "ad" not in n.split():
-                        c.invoke(); return c.window_text()
-        except Exception:
-            pass
-        time.sleep(2)
-    return None

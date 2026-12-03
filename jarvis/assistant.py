@@ -4,6 +4,7 @@ from pathlib import Path
 from . import brain, cmdgen, organizer, webagent, winutil
 from .brain import APP_ALIASES, FOLDER_ALIASES, extract_path, extract_target
 from .installer_bot import InstallerBot
+from .smart import SmartMixin, SMART_METHODS
 from . import agent as agent_mod, uia_tools
 from .llm import Chat
 from .memory import Memory
@@ -24,7 +25,7 @@ HELP = ("من جارویسم. این‌ها را بلدم:\n"
         "• و گپ روزمره با هر موضوعی!")
 
 
-class Assistant:
+class Assistant(SmartMixin):
     def __init__(self, say, state=lambda s: None):
         self.say, self.state = say, state
         self.mem = Memory()
@@ -35,6 +36,7 @@ class Assistant:
         self.conv = None
         self.stop_flag = False
         self.recorder = None
+        self.init_smart()
 
     # ---------- input ----------
     def submit(self, text, conv):
@@ -473,7 +475,11 @@ class Assistant:
         if req["src"] and parent:
             self.mem.set_fact("setup_root", parent)
         bot = InstallerBot(self.say, lambda: self.stop_flag, install_dir=dest, game_name=re.sub(r"[^\w\- ]", "", name).title())
-        ok = bot.run(setup)
+        self.installing = True
+        try:
+            ok = bot.run(setup)
+        finally:
+            self.installing = False
         if bot.clicked:
             self.mem.save_macro("install:" + os.path.basename(setup), [{"t": "btn", "name": c} for c in bot.clicked])
         self.say(f"نصب «{name}» انجام شد. از این به بعد پوشه نصب پیش‌فرضم {dest} است؛ برای بازی بعدی فقط اسمش را بگو."
@@ -481,3 +487,8 @@ class Assistant:
 
 
 winutil_path_re = brain.WIN_PATH
+
+
+# the thinking layer overrides the first-generation versions
+for _n in SMART_METHODS + [m for m in dir(SmartMixin) if m.startswith('do_')]:
+    setattr(Assistant, _n, getattr(SmartMixin, _n))

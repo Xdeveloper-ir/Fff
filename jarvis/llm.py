@@ -23,25 +23,33 @@ class Chat:
         self.server = None
         self.port = 8765
         self.model = None
+        exe_names = ("llama-server.exe", "llama-server")
+        env_model = os.environ.get("JARVIS_MODEL")
         for root in (d / "models", self.dir / "models"):
             if root.exists():
-                g = list(root.glob("*.gguf"))
-                if g:
-                    self.model = g[0]
-                    self.exe = next(iter(list(root.glob("llama-server.exe")) + list(root.rglob("llama-server.exe"))), None)
+                g = sorted(root.glob("*.gguf"), key=lambda p: -p.stat().st_size)   # biggest = smartest
+                exe = next((p for n in exe_names for p in root.rglob(n)), None)
+                if g and exe:
+                    self.model = Path(env_model) if env_model else g[0]
+                    self.exe = exe
                     break
 
     @property
     def available(self):
         return bool(self.model and getattr(self, "exe", None))
 
+    @property
+    def model_name(self):
+        return self.model.name if self.model else ""
+
     def start(self):
         if not self.available or self.server:
             return self.available
         try:
             self.server = subprocess.Popen(
-                [str(self.exe), "-m", str(self.model), "--port", str(self.port), "-c", "1536", "-t", "3", "--no-webui",
-                 "-ngl", "0"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW)
+                [str(self.exe), "-m", str(self.model), "--port", str(self.port), "-c", "2048", "-t", "3", "--no-webui",
+                 "-ngl", "0"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW,
+                env={**os.environ, "LD_LIBRARY_PATH": str(Path(self.exe).parent) + ":" + os.environ.get("LD_LIBRARY_PATH", "")})
             for _ in range(60):
                 try:
                     urllib.request.urlopen(f"http://127.0.0.1:{self.port}/health", timeout=1); return True
@@ -70,6 +78,20 @@ class Chat:
             except Exception:
                 pass
         return self.canned(user)
+
+    def json(self, system, user, max_tokens=260):
+        """Ask the local model for ONE json object (used by the planner). Returns dict or None."""
+        if not (self.available and self.start()):
+            return None
+        body = json.dumps({"messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                           "max_tokens": max_tokens, "temperature": 0.1, "response_format": {"type": "json_object"}}).encode()
+        try:
+            req = urllib.request.Request(f"http://127.0.0.1:{self.port}/v1/chat/completions", body, {"Content-Type": "application/json"})
+            txt = json.loads(urllib.request.urlopen(req, timeout=180).read())["choices"][0]["message"]["content"]
+            m = __import__("re").search(r"\{.*\}", txt, __import__("re").S)
+            return json.loads(m.group(0)) if m else None
+        except Exception:
+            return None
 
     def canned(self, user):
         u = user.lower()

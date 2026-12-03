@@ -57,6 +57,19 @@ class IntentModel:
         self.rows.append([intent, args or {}, text])
         self._build()
 
+    def neighbors(self, text, k=6):
+        """Most similar known phrases (for few-shot prompting and 'did you mean' questions)."""
+        q = self._weight(Counter(grams(text)))
+        sc = sorted(((sum(w * v.get(g, 0.0) for g, w in q.items()), r[0], r[2], r[1]) for r, v in zip(self.rows, self.vecs)),
+                    key=lambda x: -x[0])
+        out, seen = [], set()
+        for s_, intent, phrase, args in sc:
+            if phrase not in seen:
+                seen.add(phrase); out.append((phrase, intent, s_, args))
+            if len(out) >= k:
+                break
+        return out
+
     def predict(self, text, k=5):
         q = self._weight(Counter(grams(text)))
         sc = []
@@ -74,7 +87,7 @@ class IntentModel:
 
 
 # ---------- slot extraction ----------
-FILLER = set("""رو را را لطفا لطفاً جارویس برنامه نرم افزار برام برای من ما یه یک کن بکن کنی بزن بده بیار
+FILLER = set("""اونو اون همون همونو اینو اونم همین رو را را لطفا لطفاً جارویس برنامه نرم افزار برام برای من ما یه یک کن بکن کنی بزن بده بیار
 باز وا باز کن بازکن واکن اجرا ببند بستن کیل open launch start run close kill quit exit please the a an my
 فولدر پوشه درایو مسیر سایت وب جستجو سرچ search google گوگل کن توی در داخل برو به""".split())
 
@@ -104,7 +117,14 @@ DRIVE_FA = re.compile(r"درایو\s*([A-Za-z]|سی|دی|ای|اف|جی)\b|\bdri
 DRIVE_MAP = {"سی": "C", "دی": "D", "ای": "E", "اف": "F", "جی": "G"}
 
 
+POSIX_PATH = re.compile(r"(?:(?<=\s)|^)(/[^\s\"<>|?*]+)")
+
+
 def extract_path(text):
+    if not sys.platform.startswith("win"):
+        m = POSIX_PATH.search(text)
+        if m:
+            return m.group(1).rstrip(".،")
     m = WIN_PATH.search(text)
     if m:
         return m.group(0).strip().rstrip(".،")
@@ -162,6 +182,26 @@ def route(text, model):
     if (multi and (controlish or has(t, "برو", "go"))) or (controlish and has(t, "تغییر", "عوض", "تنظیم", "فعال", "غیرفعال", "روشن",
                                                                               "خاموش", "حذف", "change", "enable", "disable", "set", "uninstall")):
         return "agent", 0.9, {}
+    from . import winknow
+    words = t.split()
+    if t in ("ادامه بده", "ادامه", "continue", "go on", "ادامه بدی") :
+        return "continue_", 1.0, {}
+    if len(words) <= 3 and has(t, "دوباره", "again", "تکرار", "یه بار دیگه"):
+        return "repeat", 1.0, {}
+    if winknow.match_system_ui(t) and not has(t, "بنویس", "نصب", "دانلود", "سرچ", "جستجو") and has(t, "باز", "برو", "نشون", "بزن", "کن", "show", "open", "go", "منو"):
+        return "system_ui", 0.95, {}
+    if has(t, "بنویس", "تایپ کن", "تایپ", "type") and not has(t, "دستور", "کامند", "command", "script", "اسکریپت"):
+        return "type_text", 0.9, {}
+    if has(t, "سایت") and has(t, "باز", "برو", "open") and has(t, "خوب", "بهترین", "ظاهر", "اولین", "بهتر", "مناسب") and not extract_url_or_query(text):
+        return "pick_site", 0.9, {}
+    if has(t, "کلیک", "click") or re.search(r"روی .+ (بزن|بزنید)", t):
+        return "click_ui", 0.9, {}
+    if has(t, "سوییچ", "سوئیچ", "switch") or (has(t, "پنجره") and has(t, "بیار", "جلو")):
+        return "focus_app", 0.9, {}
+    if has(t, "اسکرول", "scroll") or (has(t, "صفحه") and has(t, "بیا پایین", "برو پایین", "برو بالا", "بیا بالا")):
+        return "scroll_page", 0.9, {}
+    if len(words) <= 6 and winknow.match_key(t):
+        return "press_key", 0.9, {}
     if has(t, "مرتب", "منظم", "دسته بندی", "organize", "sort", "tidy", "خلوت") and (folderish or path or has(t, "فایل", "files", "files")):
         return "organize_folder", 0.95, {}
     if has(t, "نصب", "install", "setup", "ستاپ") and not has(t, "یاد بگیر"):
@@ -173,7 +213,7 @@ def route(text, model):
     if has(t, "دستور", "کامند", "command", "script", "اسکریپت") and has(t, "بنویس", "write", "give", "بده", "بساز", "چی", "چیه"):
         return "write_command", 0.9, {}
     if has(t, "سرچ", "جستجو", "search", "google", "گوگل", "look up", "پیدا کن") or \
-            (has(t, "دانلود", "download") and has(t, "بازی", "game", "نرم افزار", "سایت", "site") and not folderish):
+            (has(t, "دانلود", "download") and not folderish and not has(t, "ببند", "close")):
         return "web_search", 0.9, {}
     url = extract_url_or_query(text)
     if url and has(t, "باز", "برو", "open", "go"):

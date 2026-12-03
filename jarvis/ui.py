@@ -129,6 +129,7 @@ class Bubble(QFrame):
 
 
 class Bridge(QObject):
+    err = Signal(str)
     say = Signal(str); state = Signal(str); level = Signal(float); heard = Signal(str); partial = Signal(str)
 
 
@@ -149,8 +150,9 @@ class MainWindow(QWidget):
         self.br = Bridge()
         self.ai = Assistant(lambda t: self.br.say.emit(t), lambda s: self.br.state.emit(s))
         self.ai.mem = self.mem; self.ai.model = self.ai.model
-        self.ears = Ears(lambda t: self.br.heard.emit(t), lambda v: self.br.level.emit(v), lambda t: self.br.partial.emit(t))
-        self.mouth = Mouth(lambda v: self.br.level.emit(v))
+        self.ears = Ears(lambda t: self.br.heard.emit(t), lambda v: self.br.level.emit(v), lambda t: self.br.partial.emit(t), lambda m: self.br.err.emit(m))
+        self.mouth = Mouth(lambda v: self.br.level.emit(v), lambda m: self.br.err.emit(m))
+        self.br.err.connect(self.on_err)
         self.br.say.connect(self.on_say); self.br.state.connect(self.on_state); self.br.level.connect(self.on_level)
         self.br.heard.connect(self.on_heard); self.br.partial.connect(self.on_partial)
         self._build()
@@ -324,6 +326,11 @@ class MainWindow(QWidget):
         self.welcome.hide(); self.scroll.show()
         self.add_bubble(text, True)
         self.ai.submit(text, self.cid)
+
+    def on_err(self, msg):
+        self.add_bubble("🔇 " + msg, False)
+        if self.voice_on and not self.ears.running:
+            self.voice_on = False; self.ov.hide(); self.on_state("idle")
 
     def on_say(self, text):
         self.mem.add_msg(self.cid, "jarvis", text)

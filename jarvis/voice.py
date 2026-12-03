@@ -18,8 +18,8 @@ def find(rel_patterns):
 
 
 class Ears:
-    def __init__(self, on_text, on_level, on_partial=lambda t: None):
-        self.on_text, self.on_level, self.on_partial = on_text, on_level, on_partial
+    def __init__(self, on_text, on_level, on_partial=lambda t: None, on_error=lambda m: None):
+        self.on_text, self.on_level, self.on_partial, self.on_error = on_text, on_level, on_partial, on_error
         self.running = False
         self.model_dir = find(["vosk-model*", "vosk/*"])
 
@@ -38,6 +38,13 @@ class Ears:
         self.running = False
 
     def _loop(self):
+        try:
+            self._run()
+        except Exception as e:  # noqa
+            self.running = False
+            self.on_error(f"شنیدن شروع نشد: {e}")
+
+    def _run(self):
         import sounddevice as sd
         from vosk import Model, KaldiRecognizer, SetLogLevel
         SetLogLevel(-1)
@@ -66,8 +73,9 @@ class Ears:
 
 
 class Mouth:
-    def __init__(self, on_level):
-        self.on_level = on_level
+    def __init__(self, on_level, on_error=lambda m: None):
+        self.on_level, self.on_error = on_level, on_error
+        self.last_error = None
         self.exe = find(["piper/piper.exe", "piper.exe"])
         self.voice = find(["*fa_IR*.onnx", "piper/*fa_IR*.onnx"])
         self.enabled = True
@@ -87,28 +95,45 @@ class Mouth:
         with self.lock:
             try:
                 out = os.path.join(tempfile.gettempdir(), "jarvis_tts.wav")
-                subprocess.run([str(self.exe), "-m", str(self.voice), "-f", out], input=text.encode("utf-8"),
-                               creationflags=CREATE_NO_WINDOW, timeout=90, capture_output=True)
-                self._play(out)
-            except Exception:
-                pass
+                if os.path.exists(out):
+                    os.remove(out)
+                r = subprocess.run([str(self.exe), "-m", str(self.voice), "-f", out], input=text.encode("utf-8"),
+                                   creationflags=CREATE_NO_WINDOW, timeout=120, capture_output=True, cwd=str(Path(self.exe).parent))
+                if r.returncode != 0 or not os.path.exists(out) or os.path.getsize(out) < 2000:
+                    err = (r.stderr or b"").decode("utf-8", "replace")[-300:]
+                    self._fail(f"تولید صدا ناموفق بود (کد {r.returncode}). {err}")
+                else:
+                    self._play(out)
+            except Exception as e:  # noqa
+                self._fail(f"پخش صدا خطا داد: {e}")
         done()
+
+    def _fail(self, msg):
+        if msg != self.last_error:
+            self.last_error = msg
+            self.on_error(msg)
 
     def _play(self, path):
         import time
         try:
-            import winsound
+            try:
+                import winsound
+            except ImportError:
+                winsound = None
             with wave.open(path) as w:
                 rate, n = w.getframerate(), w.getnframes()
                 raw = w.readframes(n)
             samples = array.array("h", raw)
             chunk = int(rate * 0.05)
-            winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC)
+            if sys.platform.startswith("win"):
+                winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC)
+            else:
+                subprocess.Popen(["aplay", "-q", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             for i in range(0, len(samples), chunk):
                 seg = samples[i:i + chunk]
                 if seg:
                     self.on_level(min(1.0, (sum(abs(x) for x in seg) / len(seg)) / 9000.0))
                 time.sleep(0.05)
             self.on_level(0)
-        except Exception:
-            pass
+        except Exception as e:  # noqa
+            self._fail(f"پخش صدا خطا داد: {e}")

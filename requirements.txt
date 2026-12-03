@@ -4,6 +4,14 @@ sounddevice==0.4.6
 numpy<2
 psutil
 pyautogui
-pywinauto==0.6.8
+pywinauto==0.6.8; sys_platform == "win32"
 pynput
 jdatetime
+pillow
+onnxruntime==1.18.1
+opencv-python-headless
+pyclipper
+shapely
+six
+pyyaml
+tqdm
