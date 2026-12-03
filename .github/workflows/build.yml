@@ -70,16 +70,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p chatpack/models lc
-          gh release list --repo ggml-org/llama.cpp --limit 1
-          TAG=$(gh release list --repo ggml-org/llama.cpp --limit 1 --json tagName -q '.[0].tagName')
-          echo "tag=$TAG"
-          gh release view "$TAG" --repo ggml-org/llama.cpp --json assets -q '.assets[].name' | grep -i "win" | tee assets.txt
-          NAME=$(grep -iE "bin-win-cpu-x64\.zip$" assets.txt | head -1)
-          [ -z "$NAME" ] && NAME=$(grep -iE "bin-win-avx2-x64\.zip$" assets.txt | head -1)
-          echo "using $NAME"
-          gh release download "$TAG" --repo ggml-org/llama.cpp --pattern "$NAME" --dir lc
-          7z x lc/*.zip -ochatpack/models -y > /dev/null
-          ls chatpack/models | head
+          python - <<'PY'
+          import json, os, re, urllib.request
+          req = urllib.request.Request("https://api.github.com/repos/ggml-org/llama.cpp/releases/latest",
+                                       headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"], "User-Agent": "ci"})
+          d = json.load(urllib.request.urlopen(req))
+          names = [a["name"] for a in d["assets"]]
+          print("tag", d["tag_name"]); print("\n".join(n for n in names if "win" in n.lower()))
+          pick = next((a for a in d["assets"] if re.search(r"bin-win-cpu-x64\.zip$", a["name"])), None) or \
+                 next((a for a in d["assets"] if re.search(r"bin-win-(avx2|noavx|avx)-x64\.zip$", a["name"])), None)
+          assert pick, "no windows cpu asset"
+          print("using", pick["name"])
+          urllib.request.urlretrieve(pick["browser_download_url"], "lc/llama.zip")
+          PY
+          7z x lc/llama.zip -ochatpack/models -y > /dev/null
+          ls chatpack/models | head -20
 
       - name: Chat pack - small model
         if: steps.llama.outcome == 'success'
