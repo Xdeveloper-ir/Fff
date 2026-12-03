@@ -74,14 +74,16 @@ jobs:
           mkdir -p chatpack/models lc
           python - <<'PY'
           import json, os, re, urllib.request
-          req = urllib.request.Request("https://api.github.com/repos/ggml-org/llama.cpp/releases/latest",
+          req = urllib.request.Request("https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=30",
                                        headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"], "User-Agent": "ci"})
-          d = json.load(urllib.request.urlopen(req))
-          names = [a["name"] for a in d["assets"]]
-          print("tag", d["tag_name"]); print("\n".join(n for n in names if "win" in n.lower()))
-          pick = next((a for a in d["assets"] if re.search(r"bin-win-cpu-x64\.zip$", a["name"])), None) or \
-                 next((a for a in d["assets"] if re.search(r"bin-win-(avx2|noavx|avx)-x64\.zip$", a["name"])), None)
-          assert pick, "no windows cpu asset"
+          pick = None
+          for rel in json.load(urllib.request.urlopen(req)):
+              print("tag", rel["tag_name"], len(rel["assets"]), "assets")
+              pick = next((a for a in rel["assets"] if re.search(r"bin-win-cpu-x64\.zip$", a["name"])), None) or \
+                     next((a for a in rel["assets"] if re.search(r"bin-win-(avx2|avx|noavx)-x64\.zip$", a["name"])), None)
+              if pick:
+                  break
+          assert pick, "no windows cpu asset in last 30 releases"
           print("using", pick["name"])
           urllib.request.urlretrieve(pick["browser_download_url"], "lc/llama.zip")
           PY
