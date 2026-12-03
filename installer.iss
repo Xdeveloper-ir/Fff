@@ -12,9 +12,7 @@ Compression=lzma2/ultra64
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
 LZMADictionarySize=65536
-LZMANumFastBytes=273
 ArchitecturesInstallIn64BitMode=x64
-ArchitecturesAllowed=x64
 PrivilegesRequired=admin
 WizardStyle=modern
 UninstallDisplayName=Jarvis
@@ -32,8 +30,7 @@ Name: "listen"; Description: "Persian speech recognition (listens to you) - Vosk
 Name: "ocr"; Description: "Screen reading (OCR) - for custom-drawn installers/games"; Types: full
 
 [Files]
-Source: "dist\Jarvis\*"; DestDir: "{app}"; Components: core; Flags: recursesubdirs createallsubdirs ignoreversion; \
-  Excludes: "models\piper\*,models\vosk*\*,_internal\cv2\*,_internal\onnxruntime\*,_internal\rapidocr_onnxruntime\*,_internal\shapely\*,_internal\shapely.libs\*,_internal\pyclipper*"
+Source: "dist\Jarvis\*"; DestDir: "{app}"; Components: core; Flags: recursesubdirs createallsubdirs ignoreversion; Excludes: "models\piper\*,models\vosk*\*,_internal\cv2\*,_internal\onnxruntime\*,_internal\rapidocr_onnxruntime\*,_internal\shapely\*,_internal\shapely.libs\*,_internal\pyclipper*"
 Source: "dist\Jarvis\models\piper\*"; DestDir: "{app}\models\piper"; Components: voice; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "dist\Jarvis\models\vosk*\*"; DestDir: "{app}\models"; Components: listen; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "dist\Jarvis\_internal\cv2\*"; DestDir: "{app}\_internal\cv2"; Components: ocr; Flags: recursesubdirs createallsubdirs ignoreversion

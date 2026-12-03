@@ -87,7 +87,8 @@ jobs:
         run: |
           ISCC=$(ls "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" 2>/dev/null || true)
           if [ -z "$ISCC" ]; then choco install innosetup -y --no-progress; ISCC=$(ls "/c/Program Files (x86)/Inno Setup 6/ISCC.exe"); fi
-          "$ISCC" installer.iss
+          "$ISCC" installer.iss > iscc.log 2>&1 || { tail -n 25 iscc.log; exit 1; }
+          tail -n 6 iscc.log
           ls -la Output
           cp Output/Jarvis-Setup.exe .
           7z a -t7z -mx=9 -m0=lzma2 -md=64m -ms=on Jarvis-Windows-Portable.7z ./dist/Jarvis > /dev/null
@@ -123,6 +124,13 @@ jobs:
           curl -fL -o smart/models/qwen2.5-1.5b-instruct-q3_k_m.gguf $H/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q3_k_m.gguf
           7z a -tzip -mx1 Jarvis-Brain-Smart.zip ./smart/models > /dev/null
           ls -la *.zip
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-log
+          path: iscc.log
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         with:
@@ -261,6 +269,6 @@ jobs:
         run: |
           ls -laR art | head -40
           FILES=$(find art -type f \( -name "*.zip" -o -name "*.tar.xz" -o -name "*.7z" -o -name "*.exe" \) | tr '\n' ' ')
-          { echo "نسخه جدید جارویس (ویندوز + لینوکس)."; echo; echo "گزارش تست خودکار روی لینوکس:"; echo '```'; cat art/linux-files/report.txt 2>/dev/null | cut -c1-400 | head -40; echo '```'; } > notes.md
+          { echo "نسخه جدید جارویس (ویندوز + لینوکس)."; echo; echo "گزارش تست خودکار روی لینوکس:"; echo '```'; cat art/linux-files/report.txt 2>/dev/null | cut -c1-400 | head -40; echo '--- installer log (tail) ---'; tail -n 25 art/windows-log/iscc.log 2>/dev/null | cut -c1-300; echo '```'; } > notes.md
           gh release delete latest -y --cleanup-tag --repo "$GITHUB_REPOSITORY" || true
           gh release create latest $FILES -t "Jarvis latest" -F notes.md --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA"
