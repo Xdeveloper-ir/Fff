@@ -281,6 +281,8 @@ class SmartMixin:
         res = webagent.search(q)
         self.ctx["results"], self.ctx["last_query"], self.ctx["opened"] = res, q, []
         best = webagent.rank(res, q) if res else None
+        if best and webagent.relevance(best[0] + " " + best[1], q)[0] == 0 and webagent.relevance("", q)[1] > 0:
+            best = None   # nothing relevant: better to show the real results page than a random site
         if not best:
             webagent.open_url("https://www.google.com/search?q=" + q.replace(" ", "+"), browser)
             return self.say("جستجوگرها از اینجا جواب ندادند؛ صفحه‌ی نتایج گوگل را در مرورگر باز کردم.")

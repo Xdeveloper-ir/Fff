@@ -17,10 +17,26 @@ def find(rel_patterns):
     return None
 
 
+def command_vocabulary():
+    """All words Jarvis knows as commands/apps -> Vosk grammar (much more accurate than free dictation)."""
+    from .brain import _res, APP_ALIASES, FOLDER_ALIASES
+    from .textfa import norm
+    words = set()
+    data = json.loads(_res("intents.json").read_text(encoding="utf-8"))
+    for texts in data.values():
+        for t in texts:
+            words.update(norm(t).split())
+    for k in list(APP_ALIASES) + list(FOLDER_ALIASES):
+        words.update(norm(k).split())
+    words.update("صفر یک دو سه چهار پنج شش هفت هشت نه ده درایو دی سی ای اف جی بازی نصب کن را رو و بعد فایرفاکس کروم".split())
+    return sorted(w for w in words if w and not w.isascii() or len(w) > 2) + ["[unk]"]
+
+
 class Ears:
     def __init__(self, on_text, on_level, on_partial=lambda t: None, on_error=lambda m: None):
         self.on_text, self.on_level, self.on_partial, self.on_error = on_text, on_level, on_partial, on_error
         self.running = False
+        self.mode = "command"      # 'command' = biased to Jarvis vocabulary, 'free' = open dictation
         self.model_dir = find(["vosk-model*", "vosk/*"])
 
     @property
@@ -48,7 +64,14 @@ class Ears:
         import sounddevice as sd
         from vosk import Model, KaldiRecognizer, SetLogLevel
         SetLogLevel(-1)
-        rec = KaldiRecognizer(Model(str(self.model_dir)), 16000)
+        model = Model(str(self.model_dir))
+        rec = None
+        if self.mode == "command":
+            try:
+                rec = KaldiRecognizer(model, 16000, json.dumps(command_vocabulary(), ensure_ascii=False))
+            except Exception:
+                rec = None
+        rec = rec or KaldiRecognizer(model, 16000)
         q = queue.Queue()
 
         def cb(indata, frames, t, status):

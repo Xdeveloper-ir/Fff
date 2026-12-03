@@ -70,19 +70,22 @@ ENGINES = [
 ]
 
 
-def search(query, n=8):
-    """Try each engine until one returns results. Returns [(title, url)]; engine name in search.last_engine."""
+def search(query, n=12):
+    """Ask every engine and merge, so one engine's bad day does not matter. Engines used: search.last_engine."""
+    merged, used = [], []
     for name, tpl, pat in ENGINES:
         try:
             res = _parse(_get(tpl.format(q=urllib.parse.quote(query))), pat)
             res = [(t, ("https://www.google.com" + l) if l.startswith("/") else l) for t, l in res]
             if res:
-                search.last_engine = name
-                return res[:n]
+                used.append(name)
+                for item in res[:6]:
+                    if all(item[1].split("?")[0] != m[1].split("?")[0] for m in merged):
+                        merged.append(item)
         except Exception:
             continue
-    search.last_engine = None
-    return []
+    search.last_engine = "+".join(used) or None
+    return merged[:n]
 
 
 search.last_engine = None
@@ -110,6 +113,12 @@ def rank(results, query, skip=()):
         if s > score:
             best, score = (title, link), s
     return best
+
+
+def relevance(title_url, query):
+    q = set(re.findall(r"\w+", query.lower())) - {"download", "pc", "free", "for", "game", "setup"}
+    low = title_url.lower()
+    return sum(1 for w in q if w in low), len(q)
 
 
 def browser_exe(name=None):

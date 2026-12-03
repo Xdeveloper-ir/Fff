@@ -178,6 +178,30 @@ def _():
     return f"heard: {txt}"
 
 
+@check("STT command-mode vs free-mode on 3 spoken commands")
+def _():
+    from jarvis.voice import find, command_vocabulary
+    from vosk import Model, KaldiRecognizer, SetLogLevel
+    SetLogLevel(-1)
+    exe, voice, vosk = find(["piper/piper"]), find(["*fa_IR*.onnx", "piper/*fa_IR*.onnx"]), find(["vosk-model*"])
+    model = Model(str(vosk)); gram = json.dumps(command_vocabulary(), ensure_ascii=False)
+    out = []
+    for phrase, key in (("تسک منیجر رو باز کن", "تسک"), ("کروم رو ببند", "کروم"), ("سیستم رو سبک کن", "سبک")):
+        wav = tempfile.mktemp(suffix=".wav")
+        subprocess.run([str(exe), "-m", str(voice), "-f", wav], input=phrase.encode(), capture_output=True, timeout=120, cwd=str(Path(exe).parent))
+        res = []
+        for g in (gram, None):
+            w = wave.open(wav); rec = KaldiRecognizer(model, w.getframerate(), g) if g else KaldiRecognizer(model, w.getframerate())
+            while True:
+                d = w.readframes(4000)
+                if not d:
+                    break
+                rec.AcceptWaveform(d)
+            res.append(json.loads(rec.FinalResult())["text"])
+        out.append(f"[{phrase}] cmd='{res[0]}' free='{res[1]}'")
+    return " ".join(out)
+
+
 @check("UI renders (offscreen screenshot)")
 def _():
     os.environ["QT_QPA_PLATFORM"] = "offscreen"

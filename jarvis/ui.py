@@ -239,7 +239,8 @@ class MainWindow(QWidget):
         self.vcap = QLabel(""); self.vcap.setWordWrap(True); self.vcap.setAlignment(Qt.AlignCenter)
         self.vcap.setStyleSheet(f"color:{C['text']};font-size:17px;background:transparent;padding:0 80px")
         end = Chip("پایان مکالمه صوتی"); end.clicked.connect(self.toggle_voice)
-        ol.addWidget(self.vst); ol.addWidget(self.vcap); ol.addWidget(end, 0, Qt.AlignCenter)
+        self.modeb = Chip("حالت: دستور (دقیق‌تر)"); self.modeb.clicked.connect(self.toggle_mode)
+        ol.addWidget(self.vst); ol.addWidget(self.vcap); ol.addWidget(self.modeb, 0, Qt.AlignCenter); ol.addWidget(end, 0, Qt.AlignCenter)
         self.orbs = [self.mini, self.big, self.vorb]
         self.refresh_status()
 
@@ -364,6 +365,11 @@ class MainWindow(QWidget):
             self.voice_on = True; self.ears.start(); self.ov.setGeometry(self.rect()); self.ov.show(); self.ov.raise_(); self.on_state("listening")
         else:
             self.voice_on = False; self.ears.stop(); self.ov.hide(); self.on_state("idle"); self.on_level(0)
+
+    def toggle_mode(self):
+        self.ears.mode = "free" if self.ears.mode == "command" else "command"
+        self.modeb.setText("حالت: دستور (دقیق‌تر)" if self.ears.mode == "command" else "حالت: گفتگوی آزاد")
+        self.ears.stop(); QTimer.singleShot(700, self.ears.start)
 
     def on_partial(self, t):
         if not self.speaking:
