@@ -69,6 +69,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          exec > llama.log 2>&1
+          set -x
           mkdir -p chatpack/models lc
           python - <<'PY'
           import json, os, re, urllib.request
@@ -108,3 +110,4 @@ jobs:
           gh release delete latest -y --cleanup-tag || true
           FILES="Jarvis-Windows.zip"; [ -f Jarvis-ChatPack.zip ] && FILES="$FILES Jarvis-ChatPack.zip"
           gh release create latest $FILES -t "Jarvis latest" -n "نسخه جدید جارویس. فایل Jarvis-Windows.zip را دانلود و Extract کن."
+          if [ ! -f Jarvis-ChatPack.zip ]; then gh release edit latest -n "$(tail -c 1500 llama.log)"; fi
