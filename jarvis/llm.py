@@ -79,12 +79,13 @@ class Chat:
                 pass
         return self.canned(user)
 
-    def json(self, system, user, max_tokens=260):
+    def json(self, system, user, max_tokens=260, schema=None):
         """Ask the local model for ONE json object (used by the planner). Returns dict or None."""
         if not (self.available and self.start()):
             return None
         body = json.dumps({"messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-                           "max_tokens": max_tokens, "temperature": 0.1, "response_format": {"type": "json_object"}}).encode()
+                           "max_tokens": max_tokens, "temperature": 0.1,
+                           "response_format": ({"type": "json_object", "schema": schema} if schema else {"type": "json_object"})}).encode()
         try:
             req = urllib.request.Request(f"http://127.0.0.1:{self.port}/v1/chat/completions", body, {"Content-Type": "application/json"})
             txt = json.loads(urllib.request.urlopen(req, timeout=180).read())["choices"][0]["message"]["content"]

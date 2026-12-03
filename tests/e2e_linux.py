@@ -148,7 +148,7 @@ def _():
     res = webagent.search("download gta 3 pc")
     assert res, "no results from any engine"
     best = webagent.rank(res, "download gta 3 pc")
-    return f"engine={webagent.search.last_engine}, {len(res)} results, best={best[1][:60]}"
+    return f"engine={webagent.search.last_engine}, {len(res)} results, best={best[1][:60]} | top: " + " ; ".join(t[:40] for t, _ in res[:4])
 
 
 def _models():

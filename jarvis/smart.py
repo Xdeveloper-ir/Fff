@@ -8,13 +8,38 @@ from .textfa import norm
 SPLIT = re.compile(r"(?<=کن)\s+و\s+|(?<=بزن)\s+و\s+|(?<=بده)\s+و\s+|(?<=ببند)\s+و\s+|(?<=بیار)\s+و\s+|(?<=باز)\s+و\s+|"
                    r"\s+سپس\s+|\s+بعد از آن\s+|\s+بعدش\s+|\s+بعد\s+|\s+و بعد\s+|\s+and then\s+|\s+then\s+", re.I)
 PRONOUNS = {"اونو", "اون", "همون", "همونو", "اینو", "این", "همین", "اونم", "it", "that", "this", ""}
-CATALOG = """Skills you can call (use ONLY these names):
-open_app{app} close_app{app} open_folder{path} organize_folder{path} install_game{text} web_search{query,browser}
-pick_site{} open_site{url} system_ui{what} type_text{text} click_ui{label} press_key{keys} focus_app{app} scroll_page{dir}
-sys_info{} optimize_pc{} clean_temp{} run_command{cmd} write_command{task} agent{goal} chat{reply} ask{question}"""
-PLAN_SYSTEM = ("You are the planner of Jarvis, a Persian/English assistant that controls a Windows PC. Convert the user's request into "
-               "a short plan. Reply ONLY with JSON: {\"steps\":[{\"skill\":\"...\",\"args\":{...}}],\"say\":\"one short Persian sentence\"}. "
-               "Use chat{reply} for conversation, ask{question} if something essential is missing. Keep args in the user's language.\n" + CATALOG)
+SKILLS = ["open_app", "close_app", "open_folder", "organize_folder", "install_game", "web_search", "pick_site", "open_site", "system_ui",
+          "type_text", "click_ui", "press_key", "focus_app", "scroll_page", "sys_info", "optimize_pc", "clean_temp", "run_command",
+          "write_command", "agent", "chat", "ask"]
+SCHEMA = {"type": "object", "properties": {
+    "steps": {"type": "array", "maxItems": 5, "items": {"type": "object", "properties": {
+        "skill": {"type": "string", "enum": SKILLS}, "args": {"type": "object"}}, "required": ["skill", "args"]}},
+    "say": {"type": "string"}}, "required": ["steps", "say"]}
+PLAN_SYSTEM = (
+    "You are the planner of Jarvis, an assistant that controls a Windows PC. Turn the user's request into steps.\n"
+    "Skills and their args: open_app{app} close_app{app} open_folder{path} organize_folder{path} install_game{text} "
+    "web_search{query,browser} pick_site{} open_site{url} system_ui{what} type_text{text} click_ui{label} press_key{keys} "
+    "focus_app{app} scroll_page{dir} sys_info{} optimize_pc{} clean_temp{} run_command{cmd} write_command{task} agent{goal} "
+    "chat{reply} ask{question}.\n"
+    "Examples:\n"
+    "Request: کروم رو باز کن و دانلود فیفا رو سرچ کن\n"
+    "{\"steps\":[{\"skill\":\"open_app\",\"args\":{\"app\":\"chrome\"}},{\"skill\":\"web_search\",\"args\":{\"query\":\"download fifa\"}}],\"say\":\"باشه\"}\n"
+    "Request: رم رو آزاد کن\n"
+    "{\"steps\":[{\"skill\":\"optimize_pc\",\"args\":{}}],\"say\":\"در حال بهینه‌سازی\"}\n"
+    "Request: امروز چه خبره؟\n"
+    "{\"steps\":[{\"skill\":\"chat\",\"args\":{\"reply\":\"من به اینترنت خبری وصل نیستم ولی کمکت می‌کنم\"}}],\"say\":\"\"}")
+
+
+def normalize_plan(plan):
+    """Accept sloppy model output: steps may be strings or dicts; unknown skills are dropped."""
+    steps = []
+    for st in (plan or {}).get("steps", []) if isinstance(plan, dict) else []:
+        if isinstance(st, str):
+            st = {"skill": st, "args": {}}
+        if isinstance(st, dict) and st.get("skill") in SKILLS:
+            a = st.get("args")
+            steps.append({"skill": st["skill"], "args": a if isinstance(a, dict) else {}})
+    return steps
 
 
 class SmartMixin:
@@ -91,14 +116,15 @@ class SmartMixin:
             ctx = json.dumps({k: v for k, v in self.ctx.items() if v and k in ("last_app", "last_folder", "browser")}, ensure_ascii=False)
             user = f"Similar known requests:\n{ex}\nKnown facts: {json.dumps(facts, ensure_ascii=False)[:500]}\nContext: {ctx}\nRequest: {text}"
             self.say("دارم فکر می‌کنم…")
-            plan = self.chat.json(PLAN_SYSTEM, user)
-            if plan and plan.get("steps"):
+            plan = self.chat.json(PLAN_SYSTEM, user, schema=SCHEMA)
+            steps = normalize_plan(plan)
+            if steps:
                 if plan.get("say"):
                     self.say(plan["say"])
-                for st in plan["steps"][:6]:
+                for st in steps[:5]:
                     if self.stop_flag:
                         break
-                    self.run_step(st.get("skill", ""), st.get("args") or {}, text)
+                    self.run_step(st["skill"], st["args"], text)
                 return
         if self.mem.get_fact("cloud_api_key"):
             return self.do_agent(text)

@@ -33,9 +33,9 @@ def _():
     lines = []
     for text, expect in plan_cases:
         ex = "\n".join(f'- "{p}" => {i}' for p, i, _s, _a in ai.model.neighbors(text, 6))
-        from jarvis.smart import PLAN_SYSTEM
-        plan = ai.chat.json(PLAN_SYSTEM, f"Similar known requests:\n{ex}\nRequest: {text}")
-        skills = {s.get("skill") for s in (plan or {}).get("steps", [])}
+        from jarvis.smart import PLAN_SYSTEM, SCHEMA, normalize_plan
+        plan = ai.chat.json(PLAN_SYSTEM, f"Similar known requests:\n{ex}\nRequest: {text}", schema=SCHEMA)
+        skills = {st["skill"] for st in normalize_plan(plan)}
         ok = bool(skills) and skills <= (expect | {"chat", "ask"}) and bool(skills & expect)
         good += ok
         lines.append(f"{'ok' if ok else 'no'}:{sorted(skills)}")
