@@ -1,0 +1,90 @@
+name: Build Jarvis (Windows)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Test the intent model
+        shell: bash
+        run: python tests/test_brain.py
+
+      - name: Download font, speech models and Piper
+        shell: bash
+        run: |
+          mkdir -p data/fonts models/piper
+          curl -fL -o data/fonts/Vazirmatn-Regular.ttf https://raw.githubusercontent.com/rastikerdar/vazirmatn/master/fonts/ttf/Vazirmatn-Regular.ttf || echo "font download failed"
+          curl -fL -o vosk.zip https://alphacephei.com/vosk/models/vosk-model-small-fa-0.42.zip
+          7z x vosk.zip -omodels -y > /dev/null
+          curl -fL -o piper.zip https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip
+          7z x piper.zip -omodels -y > /dev/null
+          V=https://huggingface.co/rhasspy/piper-voices/resolve/main/fa/fa_IR
+          (curl -fL -o models/piper/fa_IR-amir-medium.onnx $V/amir/medium/fa_IR-amir-medium.onnx && \
+           curl -fL -o models/piper/fa_IR-amir-medium.onnx.json $V/amir/medium/fa_IR-amir-medium.onnx.json) || \
+          (curl -fL -o models/piper/fa_IR-gyro-medium.onnx $V/gyro/medium/fa_IR-gyro-medium.onnx && \
+           curl -fL -o models/piper/fa_IR-gyro-medium.onnx.json $V/gyro/medium/fa_IR-gyro-medium.onnx.json)
+          ls -R models | head -40
+
+      - name: Build exe (PyInstaller, one-folder for fast start)
+        shell: bash
+        run: |
+          pyinstaller --noconfirm --windowed --uac-admin --name Jarvis \
+            --add-data "data;data" \
+            --collect-all vosk --collect-submodules pywinauto --collect-submodules comtypes \
+            --hidden-import jdatetime --hidden-import pynput.keyboard._win32 --hidden-import pynput.mouse._win32 \
+            --exclude-module PySide6.QtWebEngineCore --exclude-module tkinter \
+            run_jarvis.py
+          mkdir -p dist/Jarvis/models
+          cp -r models/* dist/Jarvis/models/
+          cp README.md dist/Jarvis/
+
+      - name: Zip core app
+        shell: bash
+        run: 7z a -tzip Jarvis-Windows.zip ./dist/Jarvis > /dev/null
+
+      - name: Build optional chat pack (small LLM)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p chatpack/models
+          gh release download --repo ggml-org/llama.cpp --pattern "*bin-win-cpu-x64.zip" --dir lc || \
+          gh release download --repo ggml-org/llama.cpp --pattern "*bin-win-avx2-x64.zip" --dir lc
+          7z x lc/*.zip -ochatpack/models -y > /dev/null
+          curl -fL -o chatpack/models/qwen2.5-0.5b-instruct-q4_k_m.gguf https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf
+          7z a -tzip Jarvis-ChatPack.zip ./chatpack/models > /dev/null
+        continue-on-error: true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jarvis-Windows
+          path: Jarvis-Windows.zip
+
+      - name: Publish release (easy download)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest -y --cleanup-tag || true
+          FILES="Jarvis-Windows.zip"; [ -f Jarvis-ChatPack.zip ] && FILES="$FILES Jarvis-ChatPack.zip"
+          gh release create latest $FILES -t "Jarvis latest" -n "نسخه جدید جارویس. فایل Jarvis-Windows.zip را دانلود و Extract کن."

@@ -1,0 +1,114 @@
+"""Offline speech: Vosk (Persian) for listening, Piper (Persian voice) for speaking."""
+import json, os, queue, subprocess, sys, tempfile, threading, wave, array
+from pathlib import Path
+from .memory import data_dir
+from .winutil import CREATE_NO_WINDOW
+
+
+def app_dir():
+    return Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
+
+
+def find(rel_patterns):
+    for root in (data_dir() / "models", app_dir() / "models", app_dir()):
+        for pat in rel_patterns:
+            for p in root.glob(pat):
+                return p
+    return None
+
+
+class Ears:
+    def __init__(self, on_text, on_level, on_partial=lambda t: None):
+        self.on_text, self.on_level, self.on_partial = on_text, on_level, on_partial
+        self.running = False
+        self.model_dir = find(["vosk-model*", "vosk/*"])
+
+    @property
+    def available(self):
+        return self.model_dir is not None
+
+    def start(self):
+        if self.running or not self.available:
+            return False
+        self.running = True
+        threading.Thread(target=self._loop, daemon=True).start()
+        return True
+
+    def stop(self):
+        self.running = False
+
+    def _loop(self):
+        import sounddevice as sd
+        from vosk import Model, KaldiRecognizer, SetLogLevel
+        SetLogLevel(-1)
+        rec = KaldiRecognizer(Model(str(self.model_dir)), 16000)
+        q = queue.Queue()
+
+        def cb(indata, frames, t, status):
+            q.put(bytes(indata))
+        with sd.RawInputStream(samplerate=16000, blocksize=4000, dtype="int16", channels=1, callback=cb):
+            while self.running:
+                try:
+                    data = q.get(timeout=0.5)
+                except queue.Empty:
+                    continue
+                a = array.array("h", data)
+                lvl = (sum(abs(x) for x in a) / max(1, len(a))) / 6000.0
+                self.on_level(min(1.0, lvl))
+                if rec.AcceptWaveform(data):
+                    txt = json.loads(rec.Result()).get("text", "").strip()
+                    if txt:
+                        self.on_text(txt)
+                else:
+                    p = json.loads(rec.PartialResult()).get("partial", "")
+                    if p:
+                        self.on_partial(p)
+
+
+class Mouth:
+    def __init__(self, on_level):
+        self.on_level = on_level
+        self.exe = find(["piper/piper.exe", "piper.exe"])
+        self.voice = find(["*fa_IR*.onnx", "piper/*fa_IR*.onnx"])
+        self.enabled = True
+        self.lock = threading.Lock()
+
+    @property
+    def available(self):
+        return bool(self.exe and self.voice)
+
+    def speak(self, text, done=lambda: None):
+        threading.Thread(target=self._speak, args=(text, done), daemon=True).start()
+
+    def _speak(self, text, done):
+        if not (self.enabled and self.available):
+            done(); return
+        text = text.replace("```", " ").replace("•", " ")[:600]
+        with self.lock:
+            try:
+                out = os.path.join(tempfile.gettempdir(), "jarvis_tts.wav")
+                subprocess.run([str(self.exe), "-m", str(self.voice), "-f", out], input=text.encode("utf-8"),
+                               creationflags=CREATE_NO_WINDOW, timeout=90, capture_output=True)
+                self._play(out)
+            except Exception:
+                pass
+        done()
+
+    def _play(self, path):
+        import time
+        try:
+            import winsound
+            with wave.open(path) as w:
+                rate, n = w.getframerate(), w.getnframes()
+                raw = w.readframes(n)
+            samples = array.array("h", raw)
+            chunk = int(rate * 0.05)
+            winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC)
+            for i in range(0, len(samples), chunk):
+                seg = samples[i:i + chunk]
+                if seg:
+                    self.on_level(min(1.0, (sum(abs(x) for x in seg) / len(seg)) / 9000.0))
+                time.sleep(0.05)
+            self.on_level(0)
+        except Exception:
+            pass
