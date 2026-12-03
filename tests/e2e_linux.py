@@ -136,6 +136,13 @@ def _():
     assert hit and os.path.exists(flag)
 
 
+@check("ranking prefers relevant result over generic download page")
+def _():
+    res = [("Download Windows 10 Disc Image", "https://www.microsoft.com/en-us/software-download/windows10"),
+           ("GTA III - Download pc game", "https://example-games.com/gta-3-download")]
+    assert "gta" in webagent.rank(res, "download gta 3 pc")[1]
+
+
 @check("web search (bing/ddg/google) + ranking + browser choice")
 def _():
     res = webagent.search("download gta 3 pc")

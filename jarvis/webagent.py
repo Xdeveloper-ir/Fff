@@ -89,15 +89,24 @@ search.last_engine = None
 
 
 def rank(results, query, skip=()):
-    q = set(re.findall(r"\w+", query.lower())) - {"download", "pc", "free", "for"}
+    """Pick the most relevant, trustworthy-looking result. Query words must actually appear in title/URL."""
+    q = set(re.findall(r"\w+", query.lower())) - {"download", "pc", "free", "for", "game", "setup"}
     best, score = None, -99
     for title, link in results:
         if link in skip:
             continue
         low = (title + " " + link).lower()
-        s = sum(2 for w in q if w in low) + (4 if any(g in low for g in GOOD) else 0) - (8 if any(b in low for b in BAD) else 0)
+        hits = sum(1 for w in q if w in low)
+        s = hits * 4
+        if q and hits == 0:
+            s -= 12                                   # irrelevant (e.g. a generic download page)
+        if q and hits == len(q):
+            s += 4
+        s += 3 if any(g in low for g in GOOD) and hits else 0
+        s -= 8 if any(b in low for b in BAD) else 0
         s += 1 if link.startswith("https") else -2
         s += 2 if "download" in low else 0
+        s -= 3 if "?" in link and "msockid" in link else 0
         if s > score:
             best, score = (title, link), s
     return best

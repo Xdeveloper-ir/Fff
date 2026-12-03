@@ -78,8 +78,24 @@ class Mouth:
         self.last_error = None
         self.exe = find(["piper/piper.exe", "piper.exe"])
         self.voice = find(["*fa_IR*.onnx", "piper/*fa_IR*.onnx"])
+        self._patch_config()
         self.enabled = True
         self.lock = threading.Lock()
+
+    def _patch_config(self):
+        """Piper crashes on voice configs with multi-codepoint phoneme keys; remove them once."""
+        try:
+            cfg = Path(str(self.voice) + ".json")
+            if self.voice and cfg.exists():
+                data = json.loads(cfg.read_text(encoding="utf-8"))
+                m = data.get("phoneme_id_map", {})
+                bad = [k for k in m if len(k) > 1]
+                if bad:
+                    for k in bad:
+                        del m[k]
+                    cfg.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
 
     @property
     def available(self):
