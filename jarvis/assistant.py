@@ -358,40 +358,98 @@ class Assistant:
             self.say(f"روی «{hit}» کلیک کردم. بعد از اتمام دانلود بگو «نصبش کن»." if hit else
                      "دکمه دانلود را خودکار پیدا نکردم؛ صفحه باز است، تو بزن و بعد بگو «نصبش کن».")
 
-    def find_setup(self, text):
-        p = extract_path(text)
-        cands = []
-        if p and os.path.isfile(p):
-            return p
-        roots = [p] if p and os.path.isdir(p) else []
-        for k, v in self.mem.facts().items():
-            if k.startswith("folder:") and ("ستاپ" in k or "setup" in k or "بازی" in k or "games" in k or k in norm(text)):
-                roots.append(v)
-        roots.append(str(winutil.home() / "Downloads"))
-        for r in roots:
-            if not os.path.isdir(r):
-                continue
-            for dp, dn, fn in os.walk(r):
-                if dp[len(r):].count(os.sep) > 3:
-                    dn[:] = []
-                for f in fn:
-                    fl = f.lower()
-                    if fl.endswith((".exe", ".msi")) and ("setup" in fl or "install" in fl):
-                        cands.append(os.path.join(dp, f))
-        return max(cands, key=os.path.getmtime) if cands else None
+    def ask_raw(self, question, timeout=300):
+        ev, box = threading.Event(), []
+        self._wait = (ev, box)
+        self.say(question)
+        ev.wait(timeout)
+        self._wait = None
+        return box[0].strip() if box else ""
+
+    def choose(self, title, options):
+        if len(options) == 1:
+            return options[0]
+        lst = "\n".join(f"{i + 1}) {o}" for i, o in enumerate(options))
+        a = norm(self.ask_raw(f"{title}\n{lst}\nشماره‌اش را بگو."))
+        m = re.search(r"\d+", a)
+        i = int(m.group(0)) - 1 if m else -1
+        return options[i] if 0 <= i < len(options) else None
 
     def do_install_game(self, text):
-        setup = self.find_setup(text)
-        if not setup:
-            return self.say("فایل ستاپ را پیدا نکردم. مسیرش را بگو (مثلاً D:\\Games\\GTA4\\setup.exe) یا یاد بگیر «پوشه ستاپ‌ها D:\\Setups هست».")
-        if not self.ask(f"این ستاپ را پیدا کردم:\n{setup}\nنصبش کنم؟ (بله/نه)"):
+        from . import gamefind as gf
+        req = gf.parse_install(text)
+        name = req["name"] or norm(self.ask_raw("اسم بازی یا برنامه چیه؟"))
+        if not name:
+            return self.say("اسم بازی را نفهمیدم.")
+        facts = self.mem.facts()
+        roots = [req["drive"]] if req["drive"] else gf.drives()
+        # where to look: the folder the user named, a path in the sentence, or what Jarvis already knows
+        search_roots = []
+        path = extract_path(text)
+        if path and os.path.exists(path) and not path.endswith(":\\"):
+            search_roots.append(path)
+        if req["src"]:
+            found = gf.find_dir(req["src"], roots)
+            if not found:
+                self.say(f"پوشه «{req['src']}» را پیدا نکردم؛ در کل درایوها دنبال بازی می‌گردم.")
+            search_roots += found
+        known = facts.get("game:" + norm(name))
+        if known and os.path.exists(known):
+            search_roots.insert(0, os.path.dirname(known))
+        for k in ("setup_root", "folder:ستاپ", "folder:ستاپ ها", "folder:بازی ها", "folder:game file"):
+            if facts.get(k) and os.path.isdir(facts[k]):
+                search_roots.append(facts[k])
+        self.say(f"دنبال «{name}» می‌گردم…")
+        cands = gf.find_game(name, search_roots, depth=2) if search_roots else []
+        if not cands:
+            cands = gf.find_game(name, roots, depth=3)
+        if not cands:
+            cands = gf.find_game(name, [str(winutil.home() / "Downloads"), str(winutil.home() / "Desktop")], depth=2)
+        if not cands:
+            return self.say(f"«{name}» را پیدا نکردم. مسیر دقیق فولدر یا فایل ستاپ را بنویس (مثلاً D:\\Game File\\Halo 2).")
+        pick = self.choose("چند مورد پیدا کردم:", cands)
+        if not pick:
             return self.say("لغو شد.")
-        gdir = next((v for k, v in self.mem.facts().items() if k.startswith("folder:") and ("بازی" in k or "games" in k)), None)
-        bot = InstallerBot(self.say, lambda: self.stop_flag, install_dir=gdir)
+        setup = gf.find_setup_in(pick)
+        if not setup:
+            return self.say(f"داخل «{pick}» فایل ستاپ (setup.exe) نبود. اگر ایمیج یا زیپ است، اول Extract کن یا مسیر ستاپ را بگو.")
+        # where to install
+        dest = None
+        if req["dest"]:
+            hits = gf.find_dir(req["dest"], roots) or gf.find_dir(req["dest"], gf.drives())
+            if hits:
+                dest = hits[0] if len(hits) == 1 else self.choose("پوشه مقصد کدام است؟", hits)
+            else:
+                base = (req["drive"] or os.path.splitdrive(setup)[0] + "\\")
+                new_dir = os.path.join(base, req["dest"])
+                if self.ask(f"پوشه «{req['dest']}» وجود ندارد. در {base} بسازمش؟ (بله/نه)"):
+                    os.makedirs(new_dir, exist_ok=True); dest = new_dir
+        if not dest:
+            dest = facts.get("install_dir")
+            if dest and not os.path.isdir(dest):
+                dest = None
+        if not dest:
+            ans = self.ask_raw("بازی‌ها را کجا نصب کنم؟ مسیر یا اسم پوشه را بگو (مثلاً D:\\Games).")
+            p2 = extract_path(ans)
+            dest = p2 if p2 else (gf.find_dir(ans, gf.drives()) or [None])[0]
+            if dest and not os.path.isdir(dest) and p2:
+                os.makedirs(dest, exist_ok=True)
+        if not dest:
+            return self.say("پوشه مقصد را پیدا نکردم؛ مسیر کامل را بگو.")
+        if not self.ask(f"بازی: {name}\nستاپ: {setup}\nمقصد نصب: {dest}\nشروع کنم؟ (بله/نه)"):
+            return self.say("لغو شد.")
+        # learn
+        self.mem.set_fact("install_dir", dest); self.mem.set_fact("folder:games", dest)
+        self.mem.set_fact("game:" + norm(name), pick)
+        parent = os.path.dirname(pick.rstrip("\\/"))
+        if req["src"] and parent:
+            self.mem.set_fact("setup_root", parent)
+        bot = InstallerBot(self.say, lambda: self.stop_flag, install_dir=dest, game_name=re.sub(r"[^\w\- ]", "", name).title())
         ok = bot.run(setup)
         if bot.clicked:
             self.mem.save_macro("install:" + os.path.basename(setup), [{"t": "btn", "name": c} for c in bot.clicked])
-        self.say("نصب با موفقیت انجام شد." if ok else "نصب کامل نشد؛ اگر لازم است بگو دوباره ادامه بدهم.")
+        self.say(f"نصب «{name}» انجام شد. از این به بعد پوشه نصب پیش‌فرضم {dest} است؛ برای بازی بعدی فقط اسمش را بگو."
+                 if ok else "نصب کامل نشد؛ اگر لازم است بگو دوباره ادامه بدهم.")
 
 
 winutil_path_re = brain.WIN_PATH

@@ -27,8 +27,8 @@ def _pids_tree(root_pid):
 
 
 class InstallerBot:
-    def __init__(self, say, stop_flag=lambda: False, install_dir=None):
-        self.say, self.stop, self.install_dir = say, stop_flag, install_dir
+    def __init__(self, say, stop_flag=lambda: False, install_dir=None, game_name=None):
+        self.say, self.stop, self.install_dir, self.game_name = say, stop_flag, install_dir, game_name
         self.clicked = []
 
     def run(self, setup_path, timeout_min=25):
@@ -96,7 +96,7 @@ class InstallerBot:
                 try:
                     val = e.get_value() or ""
                     if re.match(r"^[A-Za-z]:\\.*(program files|programs)", val, re.I) and not val.lower().startswith(self.install_dir.lower()):
-                        name = os.path.basename(val.rstrip("\\")) or "App"
+                        name = self.game_name or os.path.basename(val.rstrip("\\")) or "App"
                         e.set_edit_text(os.path.join(self.install_dir, name)); self._log("install dir set"); return True
                 except Exception:
                     pass

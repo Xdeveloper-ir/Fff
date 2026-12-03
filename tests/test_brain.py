@@ -9,3 +9,11 @@ CASES = {"کروم رو باز کن": "open_app", "تلگرام رو ببند": 
 bad = [(q, brain.route(q, m)[0]) for q, e in CASES.items() if brain.route(q, m)[0] != e]
 assert not bad, bad
 print("brain ok")
+
+from jarvis import gamefind as gf
+r = gf.parse_install("یه بازی داخل درایو D و پوشه game file و اسم بازی هلو ۲ هست برام داخل پوشه games نصب کن")
+assert r == {"drive": "D:\\", "src": "game file", "name": "هلو 2", "dest": "games"}, r
+assert gf.score("هلو 2", "Halo 2") >= 0.9 and gf.score("هلو 2", "Halo CE") == 0
+assert gf.score("گیرز اف وار", "Gears of War") >= 0.9
+assert brain.route("یه بازی داخل درایو D و پوشه game file و اسم بازی هلو ۲ هست برام داخل پوشه games نصب کن", m)[0] == "install_game"
+print("gamefind ok")
