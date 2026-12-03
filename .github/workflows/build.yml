@@ -53,13 +53,45 @@ jobs:
             --collect-all vosk --collect-all rapidocr_onnxruntime --collect-binaries onnxruntime \
             --collect-submodules pywinauto --collect-submodules comtypes \
             --hidden-import jdatetime --hidden-import pynput.keyboard._win32 --hidden-import pynput.mouse._win32 \
-            --exclude-module PySide6.QtWebEngineCore --exclude-module tkinter \
+            --exclude-module tkinter --exclude-module unittest --exclude-module pydoc --exclude-module scipy \
+            --exclude-module PySide6.QtQml --exclude-module PySide6.QtQuick --exclude-module PySide6.QtQuickWidgets \
+            --exclude-module PySide6.QtPdf --exclude-module PySide6.QtPdfWidgets --exclude-module PySide6.QtSvg \
+            --exclude-module PySide6.QtSvgWidgets --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtMultimedia \
+            --exclude-module PySide6.QtSql --exclude-module PySide6.QtTest --exclude-module PySide6.QtXml --exclude-module PySide6.QtOpenGL \
+            --exclude-module PySide6.QtOpenGLWidgets --exclude-module PySide6.QtNetwork \
             run_jarvis.py
           mkdir -p dist/Jarvis/models
           cp -r models/* dist/Jarvis/models/
           cp README.md dist/Jarvis/
           for f in msvcp140.dll vcruntime140.dll vcruntime140_1.dll concrt140.dll msvcp140_1.dll; do cp "/c/Windows/System32/$f" dist/Jarvis/ 2>/dev/null || true; done
-          7z a -tzip -mx3 Jarvis-Windows.zip ./dist/Jarvis > /dev/null
+
+      - name: Slim the build (remove what Jarvis never uses)
+        shell: bash
+        run: |
+          du -sm dist/Jarvis | tee size_before.txt
+          cd dist/Jarvis
+          find . -iname "opengl32sw.dll" -delete
+          find . -iname "Qt6Quick*" -delete
+          find . -iname "Qt6Qml*" -delete
+          find . -iname "Qt6Pdf*" -delete
+          find . -iname "Qt6VirtualKeyboard*" -delete
+          find . -iname "Qt6Svg*" -delete
+          find . -iname "opencv_videoio_ffmpeg*" -delete
+          find . -type d -iname "translations" -prune -exec rm -rf {} + || true
+          find . -type d -iname "__pycache__" -prune -exec rm -rf {} + || true
+          cd ../..
+          du -sm dist/Jarvis | tee size_after.txt
+
+      - name: Repack installer (Inno Setup, LZMA2 ultra, solid) + portable 7z
+        shell: bash
+        run: |
+          ISCC=$(ls "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" 2>/dev/null || true)
+          if [ -z "$ISCC" ]; then choco install innosetup -y --no-progress; ISCC=$(ls "/c/Program Files (x86)/Inno Setup 6/ISCC.exe"); fi
+          "$ISCC" installer.iss
+          ls -la Output
+          cp Output/Jarvis-Setup.exe .
+          7z a -t7z -mx=9 -m0=lzma2 -md=64m -ms=on Jarvis-Windows-Portable.7z ./dist/Jarvis > /dev/null
+          ls -la *.7z *.exe
 
       - name: Brain packs (llama.cpp + small models)
         shell: bash
@@ -88,7 +120,7 @@ jobs:
           cp -r rt/* light/models/; cp -r rt/* smart/models/
           curl -fL -o light/models/qwen2.5-0.5b-instruct-q4_k_m.gguf $H/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf
           7z a -tzip -mx1 Jarvis-Brain-Light.zip ./light/models > /dev/null
-          curl -fL -o smart/models/qwen2.5-1.5b-instruct-q4_k_m.gguf $H/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf
+          curl -fL -o smart/models/qwen2.5-1.5b-instruct-q3_k_m.gguf $H/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q3_k_m.gguf
           7z a -tzip -mx1 Jarvis-Brain-Smart.zip ./smart/models > /dev/null
           ls -la *.zip
 
@@ -96,7 +128,8 @@ jobs:
         with:
           name: windows-files
           path: |
-            Jarvis-Windows.zip
+            Jarvis-Setup.exe
+            Jarvis-Windows-Portable.7z
             Jarvis-Brain-Light.zip
             Jarvis-Brain-Smart.zip
           compression-level: 0
@@ -177,29 +210,38 @@ jobs:
             H=https://huggingface.co/Qwen
             curl -fL -o models/qwen2.5-0.5b-instruct-q4_k_m.gguf $H/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf
             curl -fL -o models/qwen2.5-1.5b-instruct-q4_k_m.gguf $H/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf
-            for M in qwen2.5-0.5b-instruct-q4_k_m.gguf qwen2.5-1.5b-instruct-q4_k_m.gguf; do
+            curl -fL -o models/qwen2.5-1.5b-instruct-q3_k_m.gguf $H/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q3_k_m.gguf
+            for M in qwen2.5-0.5b-instruct-q4_k_m.gguf qwen2.5-1.5b-instruct-q3_k_m.gguf qwen2.5-1.5b-instruct-q4_k_m.gguf; do
               JARVIS_MODEL=$PWD/models/$M timeout 700 python tests/llm_bench.py 2>&1 | grep -E "^(PASS|FAIL)" || echo "FAIL bench $M (no output)"
             done
           } > bench.log 2>&1
           echo "--- model benchmark log (tail) ---" >> report.txt
           tail -n 14 bench.log | cut -c1-300 >> report.txt
 
-      - name: Build Linux app
+      - name: Build Linux app (slim) + smoke test
         run: |
           rm -f models/*.gguf
           pyinstaller --noconfirm --name Jarvis --add-data "data:data" --collect-all vosk --collect-all rapidocr_onnxruntime \
-            --collect-binaries onnxruntime --hidden-import jdatetime --exclude-module PySide6.QtWebEngineCore run_jarvis.py
+            --collect-binaries onnxruntime --hidden-import jdatetime --exclude-module unittest --exclude-module scipy \
+            --exclude-module PySide6.QtQml --exclude-module PySide6.QtQuick --exclude-module PySide6.QtQuickWidgets \
+            --exclude-module PySide6.QtPdf --exclude-module PySide6.QtSvg --exclude-module PySide6.QtWebEngineCore \
+            --exclude-module PySide6.QtMultimedia --exclude-module PySide6.QtSql --exclude-module PySide6.QtTest \
+            --exclude-module PySide6.QtXml --exclude-module PySide6.QtOpenGL --exclude-module PySide6.QtNetwork run_jarvis.py
           mkdir -p dist/Jarvis/models
           cp -r models/vosk* models/piper dist/Jarvis/models/
           cp README.md dist/Jarvis/
-          tar -czf Jarvis-Linux.tar.gz -C dist Jarvis
-          ls -la Jarvis-Linux.tar.gz
+          find dist/Jarvis \( -iname "Qt6Quick*" -o -iname "Qt6Qml*" -o -iname "Qt6Pdf*" -o -iname "libQt6Quick*" -o -iname "libQt6Qml*" -o -iname "opencv_videoio_ffmpeg*" \) -delete || true
+          find dist/Jarvis -type d -name translations -prune -exec rm -rf {} + || true
+          du -sm dist/Jarvis
+          { echo "--- linux smoke test of the built app ---"; (cd dist/Jarvis && QT_QPA_PLATFORM=offscreen APPDATA=/tmp/jarvis-smoke timeout 12 ./Jarvis; echo "exit=$? (124 = still running after 12s = OK)"); } 2>&1 | tail -n 8 >> report.txt
+          XZ_OPT="-9e -T0" tar -cJf Jarvis-Linux.tar.xz -C dist Jarvis
+          ls -la Jarvis-Linux.tar.xz
 
       - uses: actions/upload-artifact@v4
         with:
           name: linux-files
           path: |
-            Jarvis-Linux.tar.gz
+            Jarvis-Linux.tar.xz
             report.txt
             e2e.log
             ui_shot.png
@@ -218,7 +260,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -laR art | head -40
-          FILES=$(find art -type f \( -name "*.zip" -o -name "*.tar.gz" \) | tr '\n' ' ')
+          FILES=$(find art -type f \( -name "*.zip" -o -name "*.tar.xz" -o -name "*.7z" -o -name "*.exe" \) | tr '\n' ' ')
           { echo "نسخه جدید جارویس (ویندوز + لینوکس)."; echo; echo "گزارش تست خودکار روی لینوکس:"; echo '```'; cat art/linux-files/report.txt 2>/dev/null | cut -c1-400 | head -40; echo '```'; } > notes.md
           gh release delete latest -y --cleanup-tag --repo "$GITHUB_REPOSITORY" || true
           gh release create latest $FILES -t "Jarvis latest" -F notes.md --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA"
