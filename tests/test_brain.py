@@ -17,3 +17,9 @@ assert gf.score("هلو 2", "Halo 2") >= 0.9 and gf.score("هلو 2", "Halo CE")
 assert gf.score("گیرز اف وار", "Gears of War") >= 0.9
 assert brain.route("یه بازی داخل درایو D و پوشه game file و اسم بازی هلو ۲ هست برام داخل پوشه games نصب کن", m)[0] == "install_game"
 print("gamefind ok")
+
+from jarvis import uia_tools
+assert brain.route("رزولوشن صفحه رو عوض کن", m)[0] == "agent"
+assert uia_tools.deep_link("سیستم رو سبک کن") is None
+assert uia_tools.deep_link("برو کنترل پنل و برنامه ها رو حذف کن") == "appwiz.cpl"
+print("agent routing ok")

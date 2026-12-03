@@ -4,6 +4,7 @@ from pathlib import Path
 from . import brain, cmdgen, organizer, webagent, winutil
 from .brain import APP_ALIASES, FOLDER_ALIASES, extract_path, extract_target
 from .installer_bot import InstallerBot
+from . import agent as agent_mod, uia_tools
 from .llm import Chat
 from .memory import Memory
 from .textfa import norm
@@ -51,12 +52,14 @@ class Assistant:
         finally:
             self.state("idle")
 
-    def ask(self, question, timeout=300):
+    def ask(self, question, timeout=300, raw=False):
         ev, box = threading.Event(), []
         self._wait = (ev, box)
         self.say(question)
         ev.wait(timeout)
         self._wait = None
+        if raw:
+            return box[0].strip() if box else ""
         a = norm(box[0]) if box else ""
         return any(a.startswith(y) or a == y for y in map(norm, YES)) and not any(a.startswith(n) for n in map(norm, NO))
 
@@ -337,6 +340,31 @@ class Assistant:
             return self.say("لغو شد.")
         out = winutil.run_ps(cmd)
         self.say("نتیجه:\n```\n" + (out[:1500] or "(خروجی خالی)") + "\n```")
+
+    # ----- general computer use -----
+    def do_set_api_key(self, text):
+        m = re.search(r"(sk-[A-Za-z0-9_\-]{20,})", text)
+        if not m:
+            return self.say("کلید را کامل بنویس (با sk- شروع می‌شود).")
+        self.mem.set_fact("cloud_api_key", m.group(1))
+        self.say("کلید ذخیره شد. از این به بعد برای کارهای آزاد روی ویندوز از مغز قوی‌تر (آنلاین) استفاده می‌کنم؛ دستورهای ساده همچنان آفلاین‌اند.")
+
+    def do_agent(self, text):
+        key = self.mem.get_fact("cloud_api_key")
+        planner = agent_mod.CloudPlanner(key) if key else (agent_mod.LocalPlanner(self.chat) if self.chat.available else None)
+        ag = agent_mod.Agent(self.say, self.ask, lambda: self.stop_flag, planner)
+        # fully offline path: explicit "A > B > C" navigation
+        parts = [p.strip() for p in re.split(r"←|->|>|،|\bو بعد\b|\bبعد\b|\bسپس\b|\bthen\b", text) if p.strip()]
+        link = uia_tools.deep_link(text)
+        if not planner:
+            if link:
+                uia_tools.open_target(link); self.say(f"«{link}» را باز کردم.")
+                labels = [p for p in parts[1:] if len(p) > 1]
+                if labels:
+                    ag.hands.navigate(labels, self.say)
+                return
+            return ag.run(text)
+        ag.run(text)
 
     # ----- web & install -----
     def do_web_search(self, text):

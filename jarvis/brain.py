@@ -151,6 +151,17 @@ def route(text, model):
         return "learn_fact", 0.95, {}
     if has(t, "شروع", "start") and has(t, "یاد گرفتن", "ضبط", "recording", "macro", "ماکرو", "یاد بگیر"):
         return "record_macro", 0.95, {}
+    if re.search(r"sk-[a-z0-9_\-]{20,}", t) and has(t, "کلید", "key", "api"):
+        return "set_api_key", 1.0, {}
+    SETTING_VERBS = ("تغییر بده", "عوض کن", "تنظیم کن", "فعال کن", "غیرفعال کن", "روشن کن", "خاموش کن", "حذف کن",
+                     "پیدا کن", "ست کن", "change", "turn on", "turn off", "enable", "disable", "set ", "configure", "uninstall",
+                     "جای من", "به جای من", "خودت انجام بده", "برو توی", "برو داخل", "برو به", "را", "کن")
+    multi = has(t, "بعد", "سپس", "then", "جای من", "خودت") or bool(re.search(r"←|->|>", text))
+    controlish = has(t, "کنترل پنل", "control panel", "تنظیمات", "settings", "رجیستری", "مدیریت دستگاه", "device manager", "فایروال",
+                     "firewall", "رزولوشن", "resolution", "وای فای", "wifi", "بلوتوث", "پرینتر", "پاور", "آپدیت", "dns", "آی پی", "ip", "نام کامپیوتر", "متغیر محیطی")
+    if (multi and (controlish or has(t, "برو", "go"))) or (controlish and has(t, "تغییر", "عوض", "تنظیم", "فعال", "غیرفعال", "روشن",
+                                                                              "خاموش", "حذف", "change", "enable", "disable", "set", "uninstall")):
+        return "agent", 0.9, {}
     if has(t, "مرتب", "منظم", "دسته بندی", "organize", "sort", "tidy", "خلوت") and (folderish or path or has(t, "فایل", "files", "files")):
         return "organize_folder", 0.95, {}
     if has(t, "نصب", "install", "setup", "ستاپ") and not has(t, "یاد بگیر"):
