@@ -62,18 +62,33 @@ jobs:
         shell: bash
         run: 7z a -tzip Jarvis-Windows.zip ./dist/Jarvis > /dev/null
 
-      - name: Build optional chat pack (small LLM)
+      - name: Chat pack - llama.cpp runtime
+        id: llama
         shell: bash
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p chatpack/models
-          gh release download --repo ggml-org/llama.cpp --pattern "*bin-win-cpu-x64.zip" --dir lc || \
-          gh release download --repo ggml-org/llama.cpp --pattern "*bin-win-avx2-x64.zip" --dir lc
+          mkdir -p chatpack/models lc
+          gh release list --repo ggml-org/llama.cpp --limit 1
+          TAG=$(gh release list --repo ggml-org/llama.cpp --limit 1 --json tagName -q '.[0].tagName')
+          echo "tag=$TAG"
+          gh release view "$TAG" --repo ggml-org/llama.cpp --json assets -q '.assets[].name' | grep -i "win" | tee assets.txt
+          NAME=$(grep -iE "bin-win-cpu-x64\.zip$" assets.txt | head -1)
+          [ -z "$NAME" ] && NAME=$(grep -iE "bin-win-avx2-x64\.zip$" assets.txt | head -1)
+          echo "using $NAME"
+          gh release download "$TAG" --repo ggml-org/llama.cpp --pattern "$NAME" --dir lc
           7z x lc/*.zip -ochatpack/models -y > /dev/null
-          curl -fL -o chatpack/models/qwen2.5-0.5b-instruct-q4_k_m.gguf https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf
-          7z a -tzip Jarvis-ChatPack.zip ./chatpack/models > /dev/null
+          ls chatpack/models | head
+
+      - name: Chat pack - small model
+        if: steps.llama.outcome == 'success'
+        shell: bash
         continue-on-error: true
+        run: |
+          curl -fL -o chatpack/models/qwen2.5-0.5b-instruct-q4_k_m.gguf https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf
+          7z a -tzip -mx1 Jarvis-ChatPack.zip ./chatpack/models > /dev/null
+          ls -la Jarvis-ChatPack.zip
 
       - uses: actions/upload-artifact@v4
         with:
