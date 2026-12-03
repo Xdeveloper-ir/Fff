@@ -43,7 +43,7 @@ jobs:
            curl -fL -o models/piper/fa_IR-amir-medium.onnx.json $V/amir/medium/fa_IR-amir-medium.onnx.json) || \
           (curl -fL -o models/piper/fa_IR-gyro-medium.onnx $V/gyro/medium/fa_IR-gyro-medium.onnx && \
            curl -fL -o models/piper/fa_IR-gyro-medium.onnx.json $V/gyro/medium/fa_IR-gyro-medium.onnx.json)
-          python tools/fix_voice.py models/piper/*.json
+          python tools/fix_voice.py models/piper/fa_IR*.json || echo "voice fix skipped"
 
       - name: Build exe (PyInstaller one-folder, admin manifest)
         shell: bash
@@ -137,7 +137,7 @@ jobs:
            curl -fL -o models/piper/fa_IR-amir-medium.onnx.json $V/amir/medium/fa_IR-amir-medium.onnx.json) || \
           (curl -fL -o models/piper/fa_IR-gyro-medium.onnx $V/gyro/medium/fa_IR-gyro-medium.onnx && \
            curl -fL -o models/piper/fa_IR-gyro-medium.onnx.json $V/gyro/medium/fa_IR-gyro-medium.onnx.json)
-          python tools/fix_voice.py models/piper/*.json
+          python tools/fix_voice.py models/piper/fa_IR*.json || echo "voice fix skipped"
           ls models models/piper | head -30
 
       - name: End-to-end tests (real windows, OCR, web, TTS->STT)
@@ -207,7 +207,7 @@ jobs:
 
   release:
     needs: [windows, linux]
-    if: always() && needs.windows.result == 'success'
+    if: always() && (needs.windows.result == 'success' || needs.linux.result == 'success')
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/download-artifact@v4

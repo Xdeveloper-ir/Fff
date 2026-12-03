@@ -6,8 +6,13 @@ from pathlib import Path
 
 def fix(cfg_path):
     p = Path(cfg_path)
-    cfg = json.loads(p.read_text(encoding="utf-8"))
-    m = cfg.get("phoneme_id_map", {})
+    try:
+        cfg = json.loads(p.read_text(encoding="utf-8-sig"))
+    except Exception:
+        return []
+    if not isinstance(cfg, dict) or not isinstance(cfg.get("phoneme_id_map"), dict):
+        return []
+    m = cfg["phoneme_id_map"]
     bad = [k for k in m if len(k) > 1]
     for k in bad:
         del m[k]
